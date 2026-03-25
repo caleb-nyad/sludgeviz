@@ -1,0 +1,24 @@
+# Virtual environment
+.venv/
+
+# API keys and secrets
+backend/.env
+
+# Pipeline outputs (generated at runtime)
+backend/outputs/
+backend/uploads/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# macOS
+.DS_Store
+
+# Editor
+.vscode/
+.idea/

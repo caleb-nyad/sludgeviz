@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SludgeViz — Wastewater Microscopy Analysis</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --border: #2a2d3a;
+      --text: #e2e4ef;
+      --muted: #6b7090;
+      --accent: #4f8ef7;
+
+      --filament: #ff6432;
+      --floc:     #4fa8ff;
+      --protozoa: #4cdc78;
+      --metazoa:  #dc50dc;
+      --debris:   #888;
+      --unclear:  #e6c832;
+      --dismiss:  #444;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    header {
+      padding: 18px 32px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header h1 { font-size: 1.15rem; font-weight: 600; letter-spacing: 0.02em; }
+    header span { color: var(--muted); font-size: 0.85rem; }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 340px 1fr;
+      height: calc(100vh - 57px);
+    }
+
+    /* ── Sidebar ── */
+    .sidebar {
+      border-right: 1px solid var(--border);
+      padding: 24px 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    .section-label {
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    /* Drop zone */
+    #dropzone {
+      border: 2px dashed var(--border);
+      border-radius: 10px;
+      padding: 28px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+      position: relative;
+    }
+    #dropzone.dragover { border-color: var(--accent); background: rgba(79,142,247,0.06); }
+    #dropzone.has-file { border-color: #3a5a3a; background: rgba(76,220,120,0.04); }
+    #dropzone input[type=file] { display: none; }
+    #dropzone-icon { font-size: 2rem; margin-bottom: 8px; }
+    #dropzone-label { font-size: 0.85rem; color: var(--muted); }
+    #dropzone-filename { font-size: 0.8rem; color: var(--text); margin-top: 6px; font-weight: 500; }
+
+    /* Preview thumbnail */
+    #preview-thumb {
+      width: 100%;
+      max-height: 140px;
+      object-fit: contain;
+      border-radius: 6px;
+      display: none;
+      margin-top: 10px;
+      border: 1px solid var(--border);
+    }
+
+    /* Form fields */
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    label { font-size: 0.78rem; color: var(--muted); }
+    input[type=text], input[type=password], select {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      padding: 8px 10px;
+      font-size: 0.85rem;
+      width: 100%;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    input:focus, select:focus { border-color: var(--accent); }
+
+    /* Collapsible SAM2 params */
+    details { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+    summary {
+      padding: 10px 14px;
+      cursor: pointer;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--muted);
+      user-select: none;
+      list-style: none;
+    }
+    summary::after { content: " ▾"; }
+    details[open] summary::after { content: " ▴"; }
+    .params-grid {
+      padding: 12px 14px 14px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .param-field { display: flex; flex-direction: column; gap: 4px; }
+    .param-field label { font-size: 0.72rem; color: var(--muted); }
+    .param-field input[type=number] {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: var(--text);
+      padding: 6px 8px;
+      font-size: 0.82rem;
+      width: 100%;
+      outline: none;
+    }
+    .param-field input:focus { border-color: var(--accent); }
+
+    /* Run button */
+    #run-btn {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 12px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      width: 100%;
+      transition: opacity 0.15s;
+    }
+    #run-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    #run-btn:not(:disabled):hover { opacity: 0.88; }
+
+    /* Progress */
+    #progress-wrap { display: none; flex-direction: column; gap: 8px; }
+    #progress-stage { font-size: 0.8rem; color: var(--muted); text-transform: capitalize; }
+    .progress-bar-bg {
+      height: 6px;
+      background: var(--border);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    #progress-bar {
+      height: 100%;
+      background: var(--accent);
+      border-radius: 3px;
+      width: 0%;
+      transition: width 0.4s ease;
+    }
+
+    /* Error */
+    #error-box {
+      display: none;
+      background: rgba(220,60,60,0.1);
+      border: 1px solid rgba(220,60,60,0.4);
+      border-radius: 8px;
+      padding: 12px;
+      font-size: 0.8rem;
+      color: #f08080;
+    }
+
+    /* ── Main panel ── */
+    .main {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .tabs {
+      display: flex;
+      border-bottom: 1px solid var(--border);
+      padding: 0 24px;
+      gap: 4px;
+    }
+    .tab-btn {
+      background: none;
+      border: none;
+      color: var(--muted);
+      font-size: 0.85rem;
+      padding: 14px 16px 12px;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      transition: color 0.15s;
+    }
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active { color: var(--text); border-bottom-color: var(--accent); }
+
+    .tab-panel {
+      flex: 1;
+      overflow: auto;
+      padding: 24px;
+      display: none;
+    }
+    .tab-panel.active { display: block; }
+
+    /* Image comparison */
+    .image-compare {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    .image-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .image-card-header {
+      padding: 10px 14px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .image-card img {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    /* Annotated-only full view */
+    #annotated-full img {
+      max-width: 100%;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+
+    /* Results table */
+    #results-wrap { display: flex; flex-direction: column; gap: 20px; }
+
+    .summary-bar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .summary-chip {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 5px 12px;
+      font-size: 0.78rem;
+    }
+    .chip-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+    }
+
+    .results-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+    .results-table th {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      font-weight: 600;
+    }
+    .results-table td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    .results-table tr:last-child td { border-bottom: none; }
+    .results-table tr:hover td { background: rgba(255,255,255,0.02); }
+
+    .cat-badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 4px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+
+    .conf-high   { color: #4cdc78; }
+    .conf-medium { color: #e6c832; }
+    .conf-low    { color: #f08080; }
+
+    .region-thumb {
+      width: 56px;
+      height: 56px;
+      object-fit: contain;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: #fff;
+      cursor: pointer;
+    }
+
+    .notes-cell { color: var(--muted); font-size: 0.78rem; max-width: 280px; }
+
+    /* Empty state */
+    .empty-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      gap: 12px;
+      color: var(--muted);
+    }
+    .empty-state .icon { font-size: 3rem; opacity: 0.3; }
+    .empty-state p { font-size: 0.9rem; }
+
+    /* Legend */
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 14px 16px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+      margin-bottom: 16px;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+    .legend-swatch {
+      width: 12px; height: 12px;
+      border-radius: 3px;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>SludgeViz</h1>
+  </div>
+  <span>Wastewater Microscopy — SAM 2 + GPT-5.4 Vision Pipeline</span>
+</header>
+
+<div class="layout">
+  <!-- ── Sidebar ── -->
+  <aside class="sidebar">
+
+    <!-- Upload -->
+    <div>
+      <div class="section-label">Image</div>
+      <div id="dropzone" onclick="document.getElementById('file-input').click()">
+        <input type="file" id="file-input" accept="image/*" />
+        <div id="dropzone-icon">🔬</div>
+        <div id="dropzone-label">Drop a microscopy image or click to browse</div>
+        <div id="dropzone-filename"></div>
+      </div>
+      <img id="preview-thumb" alt="preview" />
+    </div>
+
+    <!-- Model + API key -->
+    <div>
+      <div class="section-label">Vision Model</div>
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <div class="field">
+          <label>Model</label>
+          <select id="model-select">
+            <optgroup label="Google Gemini">
+              <option value="gemini-3-flash-preview" selected>Gemini 3 Flash</option>
+              <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro</option>
+              <option value="gemini-2.5-pro">Gemini 2.5 Pro</option>
+              <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
+            </optgroup>
+            <optgroup label="OpenAI">
+              <option value="gpt-5.4">GPT-5.4</option>
+              <option value="gpt-5.4-mini">GPT-5.4 Mini (faster)</option>
+              <option value="gpt-4o">GPT-4o</option>
+            </optgroup>
+            <optgroup label="Anthropic">
+              <option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>
+            </optgroup>
+          </select>
+        </div>
+        <div class="field">
+          <label id="key-label">OpenAI API Key <span id="key-status" style="font-weight:600"></span></label>
+          <input type="password" id="api-key" placeholder="sk-..." />
+        </div>
+      </div>
+    </div>
+
+    <!-- SAM 2 params -->
+    <details>
+      <summary>SAM 2 Parameters</summary>
+      <div class="params-grid">
+        <div class="param-field">
+          <label>Points per side</label>
+          <input type="number" id="p-points" value="32" min="8" max="128" />
+        </div>
+        <div class="param-field">
+          <label>Min area (px)</label>
+          <input type="number" id="p-min-area" value="50" min="1" />
+        </div>
+        <div class="param-field">
+          <label>IoU threshold</label>
+          <input type="number" id="p-iou" value="0.70" min="0" max="1" step="0.05" />
+        </div>
+        <div class="param-field">
+          <label>Stability score</label>
+          <input type="number" id="p-stability" value="0.80" min="0" max="1" step="0.05" />
+        </div>
+        <div class="param-field">
+          <label>Crop padding (px)</label>
+          <input type="number" id="p-padding" value="15" min="0" />
+        </div>
+        <div class="param-field">
+          <label>Colony containment</label>
+          <input type="number" id="p-containment" value="0.60" min="0" max="1" step="0.05" />
+        </div>
+        <div class="param-field">
+          <label>Min confidence</label>
+          <input type="number" id="p-confidence" value="0.50" min="0" max="1" step="0.05" />
+        </div>
+      </div>
+    </details>
+
+    <!-- Run -->
+    <button id="run-btn" disabled>Analyze Image</button>
+
+    <!-- Progress -->
+    <div id="progress-wrap">
+      <div id="progress-stage">Initializing...</div>
+      <div class="progress-bar-bg"><div id="progress-bar"></div></div>
+    </div>
+
+    <!-- Error -->
+    <div id="error-box"></div>
+
+  </aside>
+
+  <!-- ── Main ── -->
+  <main class="main">
+
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="compare">Compare</button>
+      <button class="tab-btn" data-tab="annotated">Annotated</button>
+      <button class="tab-btn" data-tab="results">Results</button>
+    </nav>
+
+    <!-- Compare tab -->
+    <div id="tab-compare" class="tab-panel active">
+      <div id="compare-empty" class="empty-state">
+        <div class="icon">🔬</div>
+        <p>Upload an image and run the pipeline to see results</p>
+      </div>
+      <div id="compare-content" style="display:none">
+        <div class="image-compare" style="grid-template-columns:1fr 1fr 1fr">
+          <div class="image-card">
+            <div class="image-card-header">Original</div>
+            <img id="original-img" alt="original" />
+          </div>
+          <div class="image-card">
+            <div class="image-card-header">SAM 2 — raw segments</div>
+            <img id="sam2-img" alt="sam2 masks" />
+          </div>
+          <div class="image-card">
+            <div class="image-card-header">Classified — vision model labels</div>
+            <img id="annotated-img" alt="annotated" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Annotated full tab -->
+    <div id="tab-annotated" class="tab-panel">
+      <div id="annotated-empty" class="empty-state">
+        <div class="icon">🖼️</div>
+        <p>Annotated image will appear here after analysis</p>
+      </div>
+      <div id="annotated-full" style="display:none">
+        <img id="annotated-full-img" alt="annotated full" />
+      </div>
+    </div>
+
+    <!-- Results tab -->
+    <div id="tab-results" class="tab-panel">
+      <div id="results-empty" class="empty-state">
+        <div class="icon">📋</div>
+        <p>Classification results will appear here after analysis</p>
+      </div>
+      <div id="results-wrap" style="display:none">
+
+        <div class="legend">
+          <div class="legend-item"><div class="legend-swatch" style="background:var(--filament)"></div>Filament</div>
+          <div class="legend-item"><div class="legend-swatch" style="background:var(--floc)"></div>Floc</div>
+          <div class="legend-item"><div class="legend-swatch" style="background:var(--protozoa)"></div>Protozoa</div>
+          <div class="legend-item"><div class="legend-swatch" style="background:var(--metazoa)"></div>Metazoa</div>
+          <div class="legend-item"><div class="legend-swatch" style="background:var(--debris)"></div>Debris</div>
+          <div class="legend-item"><div class="legend-swatch" style="background:var(--unclear)"></div>Unclear</div>
+        </div>
+
+        <div id="summary-bar" class="summary-bar"></div>
+
+        <table class="results-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Crop</th>
+              <th>Category</th>
+              <th>Subcategory</th>
+              <th>Conf</th>
+              <th>Area (px)</th>
+              <th>Notes</th>
+            </tr>
+          </thead>
+          <tbody id="results-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<script>
+const API = 'http://localhost:8000';
+
+// ── State ──
+let selectedFile = null;
+let currentJobId = null;
+let pollInterval = null;
+let originalObjectURL = null;
+
+// ── Category colors ──
+const CAT_COLORS = {
+  FILAMENT: 'var(--filament)',
+  FLOC:     'var(--floc)',
+  PROTOZOA: 'var(--protozoa)',
+  METAZOA:  'var(--metazoa)',
+  DEBRIS:   'var(--debris)',
+  DISMISS:  'var(--dismiss)',
+};
+
+// ── Dropzone ──
+const dropzone = document.getElementById('dropzone');
+const fileInput = document.getElementById('file-input');
+
+dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('dragover'); });
+dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+dropzone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropzone.classList.remove('dragover');
+  const file = e.dataTransfer.files[0];
+  if (file) setFile(file);
+});
+fileInput.addEventListener('change', () => { if (fileInput.files[0]) setFile(fileInput.files[0]); });
+
+function setFile(file) {
+  selectedFile = file;
+  dropzone.classList.add('has-file');
+  document.getElementById('dropzone-icon').textContent = '✅';
+  document.getElementById('dropzone-label').textContent = 'Image loaded';
+  document.getElementById('dropzone-filename').textContent = file.name;
+
+  // Show thumbnail
+  if (originalObjectURL) URL.revokeObjectURL(originalObjectURL);
+  originalObjectURL = URL.createObjectURL(file);
+  const thumb = document.getElementById('preview-thumb');
+  thumb.src = originalObjectURL;
+  thumb.style.display = 'block';
+
+  document.getElementById('run-btn').disabled = false;
+  document.getElementById('error-box').style.display = 'none';
+}
+
+// ── Check server for configured keys ──
+let serverKeyConfig = { openai: false, anthropic: false };
+
+async function checkServerConfig() {
+  try {
+    const res = await fetch(`${API}/health`);
+    const data = await res.json();
+    serverKeyConfig.openai = data.openai_key_configured || false;
+    serverKeyConfig.anthropic = data.anthropic_key_configured || false;
+    serverKeyConfig.google = data.google_key_configured || false;
+    updateKeyField();
+  } catch (e) { /* server not up yet */ }
+}
+
+function updateKeyField() {
+  const model = document.getElementById('model-select').value;
+  const isClaude = model.startsWith('claude');
+  const isGemini = model.startsWith('gemini');
+  const isConfigured = isClaude ? serverKeyConfig.anthropic : isGemini ? serverKeyConfig.google : serverKeyConfig.openai;
+  const providerName = isClaude ? 'Anthropic' : isGemini ? 'Google' : 'OpenAI';
+
+  document.getElementById('key-label').childNodes[0].textContent = `${providerName} API Key `;
+  const status = document.getElementById('key-status');
+  const input = document.getElementById('api-key');
+
+  if (isConfigured) {
+    status.textContent = '— set in .env';
+    status.style.color = 'var(--protozoa)';
+    input.placeholder = 'Leave blank to use key from .env';
+  } else {
+    status.textContent = '— required';
+    status.style.color = '#f08080';
+    input.placeholder = 'sk-...';
+  }
+}
+
+checkServerConfig();
+
+// ── Model label update ──
+document.getElementById('model-select').addEventListener('change', updateKeyField);
+
+// ── Tabs ──
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+  });
+});
+
+// ── Run ──
+document.getElementById('run-btn').addEventListener('click', runAnalysis);
+
+async function runAnalysis() {
+  if (!selectedFile) return;
+
+  const apiKey = document.getElementById('api-key').value.trim();
+  const model = document.getElementById('model-select').value;
+  const isClaude = model.startsWith('claude');
+  const isGemini = model.startsWith('gemini');
+
+  // Always do a fresh check so we don't rely on the page-load race
+  await checkServerConfig();
+  const serverHasKey = isClaude ? serverKeyConfig.anthropic : isGemini ? serverKeyConfig.google : serverKeyConfig.openai;
+  if (!apiKey && !serverHasKey) { showError('Please enter your API key.'); return; }
+
+  stopPolling();
+  setRunning(true);
+  showProgress('queuing', 0);
+  clearResults();
+
+  const form = new FormData();
+  form.append('image', selectedFile);
+  form.append('vision_model', document.getElementById('model-select').value);
+  form.append('api_key', apiKey);
+  form.append('points_per_side', document.getElementById('p-points').value);
+  form.append('pred_iou_thresh', document.getElementById('p-iou').value);
+  form.append('stability_score_thresh', document.getElementById('p-stability').value);
+  form.append('min_mask_region_area', document.getElementById('p-min-area').value);
+  form.append('padding', document.getElementById('p-padding').value);
+  form.append('containment_thresh', document.getElementById('p-containment').value);
+  form.append('confidence_threshold', document.getElementById('p-confidence').value);
+
+  try {
+    const res = await fetch(`${API}/analyze`, { method: 'POST', body: form });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || 'Server error');
+    }
+    const data = await res.json();
+    currentJobId = data.job_id;
+    startPolling();
+  } catch (err) {
+    showError(err.message);
+    setRunning(false);
+  }
+}
+
+// ── Polling ──
+function startPolling() {
+  pollInterval = setInterval(pollJob, 1500);
+}
+function stopPolling() {
+  if (pollInterval) { clearInterval(pollInterval); pollInterval = null; }
+}
+
+async function pollJob() {
+  if (!currentJobId) return;
+  try {
+    const res = await fetch(`${API}/job/${currentJobId}`);
+    const data = await res.json();
+
+    const stageName = {
+      queued: 'Queued…',
+      loading: 'Loading image…',
+      segmenting: 'Running SAM 2 segmentation…',
+      cropping: 'Cropping regions…',
+      classifying: 'Classifying with vision model…',
+      annotating: 'Generating annotated image…',
+      done: 'Complete',
+    }[data.stage] || data.stage;
+
+    showProgress(stageName, data.progress || 0);
+
+    if (data.status === 'complete') {
+      stopPolling();
+      setRunning(false);
+      renderResults(data.result);
+    } else if (data.status === 'error') {
+      stopPolling();
+      setRunning(false);
+      showError(data.error || 'Pipeline error');
+    }
+  } catch (err) {
+    // Network glitch — keep polling
+  }
+}
+
+// ── Render results ──
+function renderResults(result) {
+  // Original image (already set from upload)
+  document.getElementById('original-img').src = originalObjectURL;
+
+  // SAM 2 raw masks image
+  document.getElementById('sam2-img').src = `${API}/image/${currentJobId}/sam2_masks.png?t=${Date.now()}`;
+
+  // Annotated image from server
+  const annotatedUrl = `${API}/image/${currentJobId}/annotated.png?t=${Date.now()}`;
+  document.getElementById('annotated-img').src = annotatedUrl;
+  document.getElementById('annotated-full-img').src = annotatedUrl;
+
+  // Show compare panels
+  document.getElementById('compare-empty').style.display = 'none';
+  document.getElementById('compare-content').style.display = 'block';
+  document.getElementById('annotated-empty').style.display = 'none';
+  document.getElementById('annotated-full').style.display = 'block';
+
+  // Summary chips
+  const summaryBar = document.getElementById('summary-bar');
+  summaryBar.innerHTML = '';
+  const summary = result.summary || {};
+  for (const [cat, count] of Object.entries(summary).sort((a,b)=>b[1]-a[1])) {
+    const chip = document.createElement('div');
+    chip.className = 'summary-chip';
+    chip.innerHTML = `<div class="chip-dot" style="background:${CAT_COLORS[cat]||'#888'}"></div>
+      <strong>${count}</strong>&nbsp;${cat}`;
+    summaryBar.appendChild(chip);
+  }
+
+  // Results table
+  const tbody = document.getElementById('results-tbody');
+  tbody.innerHTML = '';
+  for (const region of (result.regions || [])) {
+    const c = region.classification || {};
+    const cat = c.category || 'DISMISS';
+    const conf = parseFloat(c.confidence) || 0;
+    const threshold = parseFloat(document.getElementById('p-confidence').value) || 0.5;
+    const isDismissed = cat === 'DISMISS' || conf < threshold;
+    const color = CAT_COLORS[cat] || '#888';
+    const confPct = (conf * 100).toFixed(0) + '%';
+    const confColor = conf >= 0.75 ? 'var(--protozoa)' : conf >= 0.5 ? 'var(--unclear)' : '#f08080';
+    const cropFilename = `region_${String(region.index).padStart(3,'0')}_masked.png`;
+    const cropUrl = `${API}/image/${currentJobId}/${cropFilename}`;
+
+    const tr = document.createElement('tr');
+    if (isDismissed) tr.style.opacity = '0.35';
+    tr.innerHTML = `
+      <td style="color:var(--muted)">${region.index}</td>
+      <td><img class="region-thumb" src="${cropUrl}" alt="region ${region.index}" title="Click to open"
+          onclick="window.open('${cropUrl}','_blank')" /></td>
+      <td>
+        <span class="cat-badge" style="background:${color}22;color:${color};">${cat}</span>
+        ${isDismissed ? '<span style="font-size:0.68rem;color:var(--muted);margin-left:4px">hidden</span>' : ''}
+      </td>
+      <td style="font-size:0.8rem">${c.subcategory || '<span style="color:var(--muted)">—</span>'}</td>
+      <td style="font-size:0.82rem;font-weight:600;color:${confColor}">${confPct}</td>
+      <td style="color:var(--muted);font-size:0.78rem">${(region.area||0).toLocaleString()}</td>
+      <td class="notes-cell">${c.notes || ''}</td>
+    `;
+    tbody.appendChild(tr);
+  }
+
+  document.getElementById('results-empty').style.display = 'none';
+  document.getElementById('results-wrap').style.display = 'flex';
+
+  // Switch to compare tab
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.querySelector('[data-tab="compare"]').classList.add('active');
+  document.getElementById('tab-compare').classList.add('active');
+}
+
+// ── UI helpers ──
+function showProgress(stage, pct) {
+  document.getElementById('progress-wrap').style.display = 'flex';
+  document.getElementById('progress-stage').textContent = stage;
+  document.getElementById('progress-bar').style.width = pct + '%';
+}
+
+function showError(msg) {
+  const box = document.getElementById('error-box');
+  box.textContent = msg;
+  box.style.display = 'block';
+  document.getElementById('progress-wrap').style.display = 'none';
+}
+
+function setRunning(running) {
+  document.getElementById('run-btn').disabled = running;
+  document.getElementById('run-btn').textContent = running ? 'Analyzing…' : 'Analyze Image';
+}
+
+function clearResults() {
+  document.getElementById('compare-empty').style.display = 'flex';
+  document.getElementById('compare-content').style.display = 'none';
+  document.getElementById('annotated-empty').style.display = 'flex';
+  document.getElementById('annotated-full').style.display = 'none';
+  document.getElementById('results-empty').style.display = 'flex';
+  document.getElementById('results-wrap').style.display = 'none';
+  document.getElementById('results-tbody').innerHTML = '';
+  document.getElementById('summary-bar').innerHTML = '';
+}
+</script>
+</body>
+</html>
